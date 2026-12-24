@@ -1,20 +1,21 @@
-@echo off
-chcp 65001 >nul
-setlocal
-cd /d %~dp0
-echo =========================================================
-echo   LibCore University — SOA Library System
-echo =========================================================
-echo   Staff Portal: http://localhost:5000/login
-echo   Public OPAC:  http://localhost:5000/catalog
-echo   Services:     5001 (Books) ^| 5002 (Members) ^| 5003 (Loans) ^| 5004 (Reports)
-echo =========================================================
-echo.
-
-venv\Scripts\python.exe --version >nul 2>&1
-if %ERRORLEVEL% EQU 0 (
-    venv\Scripts\python.exe run.py all
-) else (
-    python run.py all
-)
-endlocal
+@echo off
+setlocal
+cd /d "%~dp0"
+set "PY=venv\Scripts\python.exe"
+if not exist "%PY%" (
+    python -m venv venv
+    if errorlevel 1 goto failed
+)
+"%PY%" -c "from app import create_app; create_app('testing')" >nul 2>&1
+if errorlevel 1 (
+    "%PY%" -m pip install -r requirements.txt
+    if errorlevel 1 goto failed
+)
+echo http://127.0.0.1:5000/login
+"%PY%" run.py all
+if errorlevel 1 goto failed
+exit /b 0
+:failed
+echo Startup failed. Check Python, dependencies and ports 5000-5004.
+pause
+exit /b 1

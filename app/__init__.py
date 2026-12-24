@@ -158,6 +158,7 @@ def register_template_filters(app):
             'active': '<span class="status-pill pill-emerald"><span class="dot"></span>Đang hoạt động</span>',
             'suspended': '<span class="status-pill pill-rose"><span class="dot"></span>Đang khóa thẻ</span>',
             'graduated': '<span class="status-pill pill-indigo"><span class="dot"></span>Đã thanh lý thẻ</span>',
+            'withdrawn': '<span class="status-pill pill-rose">Đã nghỉ học / thôi việc</span>',
             'inactive': '<span class="status-pill pill-slate"><span class="dot"></span>Ngưng hoạt động</span>',
             'overdue': '<span class="status-pill pill-rose"><span class="dot"></span>Quá hạn</span>',
             'returned': '<span class="status-pill pill-sky"><span class="dot"></span>Đã trả sách</span>',

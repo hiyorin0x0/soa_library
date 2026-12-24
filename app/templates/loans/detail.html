@@ -27,6 +27,7 @@
     </div>
 </div>
 
+{% if loan.school_status %}<div class="alert alert-warning">{{ loan.school_status }} · {{ loan.member.faculty }} · {{ loan.member.phone }} · {{ loan.member.email }}</div>{% endif %}
 <div class="row g-3">
     <div class="col-lg-4 d-flex flex-column gap-3">
         <div class="card">
@@ -61,7 +62,7 @@
                 </div>
                 {% else %}
                 <div class="text-muted small">
-                    Giao dịch đã hoàn tất vào ngày <strong>{{ loan.return_date | fmt_date }}</strong>.
+                    {{ 'Ghi nhận báo mất' if loan.status == 'lost' else 'Đã nhận sách' }} ngày <strong>{{ loan.return_date | fmt_date }}</strong>.
                 </div>
                 {% endif %}
             </div>
@@ -84,10 +85,15 @@
                 </div>
                 {% if loan.fine_paid and loan.fine_paid_at %}
                 <div class="text-muted small">Thời gian thu: {{ loan.fine_paid_at | fmt_datetime }}</div>
+                {% if loan.receipt %}<p>Biên nhận {{ loan.loan_code }} · {{ 'Tiền mặt' if loan.receipt.method == 'cash' else 'Chuyển khoản' }} {{ loan.receipt.reference or '' }} · Nhân viên #{{ loan.receipt.staff_id }}</p>{% endif %}
                 {% elif not loan.fine_paid %}
+                {% include 'transfer.html' %}
                 <form method="POST" action="{{ url_for('loans.pay_fine', loan_id=loan.id) }}" class="mt-3" data-no-pjax
                       onsubmit="return confirm('Xác nhận đã thu đủ {{ loan.fine_amount | vnd }} cho phiếu {{ loan.loan_code }}?')">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <label>Hình thức thu<select required name="method" class="form-select"><option value="">Chọn hình thức</option><option value="cash">Tiền mặt</option><option value="transfer">Chuyển khoản / QR đã đối chiếu</option></select></label>
+                    <label class="my-2">Số tiền thực nhận (đồng)<input required type="number" min="1" name="amount" class="form-control"></label>
+                    <label class="mb-2">Mã giao dịch (chỉ chuyển khoản)<input name="reference" maxlength="80" class="form-control"></label>
                     <button type="submit" class="btn btn-primary w-100">Xác nhận thu phí</button>
                 </form>
                 {% endif %}
@@ -100,7 +106,8 @@
         <div class="card">
             <div class="card-header">Thông tin phiếu lưu thông</div>
             <div class="card-body">
-                <div class="row g-3">
+                {% if loan.school_status %}<div class="alert alert-warning">{{ loan.school_status }} · {{ loan.member.faculty }} · {{ loan.member.phone }} · {{ loan.member.email }}</div>{% endif %}
+<div class="row g-3">
                     <div class="col-md-4"><div class="info-field"><span class="info-field-label">Ngày mượn</span><span>{{ loan.loan_date | fmt_date }}</span></div></div>
                     <div class="col-md-4"><div class="info-field"><span class="info-field-label">Hạn hoàn trả</span><span class="{% if loan.is_overdue %}text-danger fw-semibold{% endif %}">{{ loan.due_date | fmt_date }}</span></div></div>
                     <div class="col-md-4"><div class="info-field"><span class="info-field-label">Ngày hoàn trả</span><span>{{ loan.return_date | fmt_date }}</span></div></div>
@@ -114,7 +121,8 @@
             </div>
         </div>
 
-        <div class="row g-3">
+        {% if loan.school_status %}<div class="alert alert-warning">{{ loan.school_status }} · {{ loan.member.faculty }} · {{ loan.member.phone }} · {{ loan.member.email }}</div>{% endif %}
+<div class="row g-3">
             <div class="col-md-6">
                 <div class="card h-100">
                     <div class="card-header">Độc giả</div>
@@ -163,10 +171,7 @@
                         <label class="form-label">Nội dung biên bản</label>
                         <textarea name="notes" class="form-control" rows="2" placeholder="Lý do mất, xác nhận của độc giả..."></textarea>
                     </div>
-                    <div class="form-check">
-                        <input type="checkbox" name="pay_now" id="lostPayNow" class="form-check-input" value="1">
-                        <label class="form-check-label small fw-medium" for="lostPayNow">Độc giả nộp tiền bồi thường ngay tại quầy</label>
-                    </div>
+                    <div>Ghi nợ trước. Mở chi tiết phiếu để xác nhận tiền mặt hoặc chuyển khoản sau khi nhận đủ tiền.</div>
                 </div>
                 <div class="modal-footer border-top-0 pt-0">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Đóng</button>

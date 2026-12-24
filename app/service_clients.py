@@ -320,8 +320,8 @@ class LoansClient(ServiceClient):
         result = self.request('POST', f'{loan_id}/renew', payload={'extension_days': extension_days})
         return _decode(result.get('data')), result.get('error') or result.get('message')
 
-    def pay_fine(self, loan_id):
-        result = self.request('POST', f'{loan_id}/pay-fine', payload={})
+    def pay_fine(self, loan_id, method, reference, amount):
+        result = self.request('POST', f'{loan_id}/pay-fine', payload=dict(method=method, reference=reference, amount=amount))
         return _decode(result.get('data')), result.get('error') or result.get('message')
 
     def mark_as_lost(self, loan_id, notes=None, pay_now=False):

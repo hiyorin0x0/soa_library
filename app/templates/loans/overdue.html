@@ -16,6 +16,8 @@
     </div>
 </div>
 
+<div class="alert alert-light border">Sau {{ config.ESCALATION_DAYS }} ngày hoặc ngay khi độc giả nghỉ học, chuyển hồ sơ cho trường phối hợp.
+<a href="{{ url_for('loans.index',status='collection') }}">Xem cả nợ tiền và sách chưa đến hạn của người đã nghỉ</a></div>
 {% if overdue_list %}
 <div class="card">
     <div class="table-responsive">
@@ -46,7 +48,8 @@
                     </td>
                     <td style="max-width:230px" class="text-truncate">{{ item.loan.book.title if item.loan.book else '—' }}</td>
                     <td class="text-danger fw-semibold text-nowrap">{{ item.loan.due_date | fmt_date }}</td>
-                    <td><span class="status-pill pill-rose">{{ item.days_overdue }} ngày</span></td>
+                    <td><span class="status-pill pill-rose">{{ item.days_overdue }} ngày</span>
+                        {% if item.sent %}<div>Đã báo trường</div>{% elif item.escalate %}<div class="text-danger">Cần báo trường</div>{% else %}<div>Nhắc độc giả</div>{% endif %}</td>
                     <td class="text-end text-danger fw-semibold text-nowrap">{{ item.estimated_fine | vnd }}</td>
                     <td class="text-end text-nowrap">
                         <a href="{{ url_for('loans.return_book', loan_id=item.loan.id) }}" class="btn btn-success btn-sm">Nhận trả</a>

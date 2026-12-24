@@ -52,7 +52,7 @@
                 <tr>
                     <th>Nhóm độc giả</th>
                     <th class="text-center">Số bản mượn tối đa</th>
-                    <th class="text-center">Chu kỳ mượn</th>
+                    <th class="text-center">Khác khoa / cùng khoa</th>
                     <th class="text-center">Chu kỳ gia hạn</th>
                     <th class="text-center">Số lần gia hạn</th>
                     <th class="text-center">Thời hạn thẻ</th>
@@ -62,8 +62,8 @@
                 {% for key, rule in borrow_rules.items() %}
                 <tr>
                     <td class="fw-semibold">{{ rule.label }}</td>
-                    <td class="text-center">{{ rule.max_loans }} cuốn</td>
-                    <td class="text-center">{{ rule.loan_days }} ngày</td>
+                    <td class="text-center">{{ rule.max_loans }} cuốn · {{ rule.monthly }} lượt/tháng</td>
+                    <td class="text-center">{{ rule.loan_days }} ngày / cuối kỳ</td>
                     <td class="text-center">+{{ rule.renew_days }} ngày</td>
                     <td class="text-center">{{ rule.max_renewals }} lần</td>
                     <td class="text-center">{{ rule.card_months }} tháng</td>

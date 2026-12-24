@@ -96,48 +96,55 @@ class NotificationService:
         return alerts
 
     @staticmethod
-    def send_overdue_reminders():
-        """Send email reminders for overdue books"""
-        from app.models.loan import Loan
-        from app.extensions import mail
+    def send_overdue_reminders(dry_run=True):
+        """Process outstanding items only. A successful stage is never intentionally repeated."""
         from flask import current_app
         from flask_mail import Message
+        from app.extensions import db, mail
+        from app.models.control import Notice
+        from app.models.loan import Loan
+        from app.services.policy import collection_stage
 
-        overdue_loans = Loan.query.filter(
-            Loan.status == 'borrowed',
-            Loan.due_date < date.today()
-        ).all()
-
-        sent = 0
-        for loan in overdue_loans:
-            try:
-                member = loan.member
-                if member and member.email:
-                    fine_per_day = current_app.config.get('FINE_PER_DAY', 2000)
-                    fine = loan.days_overdue * fine_per_day
-                    msg = Message(
-                        subject=f"[Thư viện Đại học] Nhắc nhở trả tài liệu quá hạn - {loan.book.title}",
-                        recipients=[member.email],
-                        body=f"""
-Kính gửi {member.full_name} ({member.student_id or member.member_code}),
-
-Bạn đang có tài liệu quá hạn trả tại Thư viện Trường Đại học:
-- Tên tài liệu: {loan.book.title}
-- Mã phiếu mượn: {loan.loan_code}
-- Ngày mượn: {loan.loan_date.strftime('%d/%m/%Y')}
-- Hạn trả: {loan.due_date.strftime('%d/%m/%Y')}
-- Số ngày quá hạn: {loan.days_overdue} ngày
-- Phí phạt dự kiến: {fine:,.0f}đ (2.000đ/ngày)
-
-Lưu ý: Quyền mượn mới và xác nhận hoàn trả sách ra trường sẽ bị tạm khóa cho đến khi bạn hoàn trả đầy đủ tài liệu và thanh toán phí phạt.
-
-Trân trọng,
-Thư viện Trường Đại học
-                        """
-                    )
-                    mail.send(msg)
-                    sent += 1
-            except Exception as e:
-                current_app.logger.error(f"Failed to send reminder for loan {loan.id}: {e}")
-
-        return sent
+        cfg = current_app.config
+        totals = dict(planned=0, sent=0, failed=0)
+        items = Loan.query.filter((Loan.status == 'borrowed') |
+                                  ((Loan.fine_amount > 0) & Loan.fine_paid.is_(False))).all()
+        for loan in items:
+            member = loan.member
+            phase, age, escalate = collection_stage(loan)
+            if not phase:
+                continue
+            stages = []
+            if age >= 0:
+                stages.append(('reader7' if age >= 7 else 'reader1', member.email))
+            if escalate:
+                stages.append(('school', cfg['SCHOOL_EMAIL']))
+            for stage, recipient in stages:
+                key = dict(loan_id=loan.id, stage=phase + '-' + stage)
+                if Notice.query.filter_by(**key).first():
+                    continue
+                totals['planned'] += 1
+                if dry_run:
+                    continue
+                if not recipient or not cfg['MAIL_USERNAME'] or not cfg['MAIL_PASSWORD']:
+                    totals['failed'] += 1
+                    continue
+                try:
+                    intro = 'Kính đề nghị nhà trường phối hợp xử lý' if stage == 'school' else 'Thư viện nhắc bạn'
+                    amount = loan.days_overdue * cfg['FINE_PER_DAY'] if phase == 'book' else loan.fine_amount
+                    reason = (f'Chưa trả sách, hạn {loan.due_date:%d/%m/%Y}. Phạt tạm tính'
+                              if phase == 'book' else 'Tiền phạt hoặc bồi thường chưa thu')
+                    body = (f'{intro} · {loan.loan_code}\n{member.full_name} ({member.student_id}) · '
+                            f'{member.faculty}\n{reason} {amount:,.0f} đồng.\n'
+                            'Trả sách tại thư viện. Nộp tiền tại quầy hoặc tra cứu thẻ để chuyển khoản. '
+                            'Nếu đã xử lý, vui lòng liên hệ thủ thư để đối chiếu.')
+                    db.session.add(Notice(**key))
+                    db.session.flush()
+                    mail.send(Message('Nghĩa vụ thư viện · ' + loan.loan_code, recipients=[recipient], body=body))
+                    db.session.commit()
+                    totals['sent'] += 1
+                except Exception:
+                    db.session.rollback()
+                    current_app.logger.exception('Không gửi được thông báo phiếu %s', loan.id)
+                    totals['failed'] += 1
+        return totals

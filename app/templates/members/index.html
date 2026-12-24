@@ -52,7 +52,8 @@
                 <option value="active" {% if selected_status == 'active' %}selected{% endif %}>Đang hoạt động</option>
                 <option value="suspended" {% if selected_status == 'suspended' %}selected{% endif %}>Đang khóa thẻ</option>
                 <option value="graduated" {% if selected_status == 'graduated' %}selected{% endif %}>Đã thanh lý thẻ</option>
-                <option value="inactive" {% if selected_status == 'inactive' %}selected{% endif %}>Ngưng hoạt động</option>
+                <option value="withdrawn" {% if selected_status == 'withdrawn' %}selected{% endif %}>Nghỉ học / thôi việc</option>
+                                <option value="inactive"  {% if selected_status == 'inactive' %}selected{% endif %}>Ngưng hoạt động</option>
             </select>
         </div>
         <div class="col-lg-2 col-md-4 d-flex gap-2">

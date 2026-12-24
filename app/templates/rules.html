@@ -1,0 +1,6 @@
+<div class="alert alert-light border small">
+<strong>Mượn miễn phí</strong> · Sách do khoa của bạn phụ trách được mượn đến 30/6 hoặc 31/12 của kỳ hiện tại. Sách khác tối đa 30 ngày. Hạn trả không vượt hạn thẻ.
+{% if m is defined %}<br>Tháng này đã mượn {{ m.monthly_count }}/{{ m.monthly_limit }} lượt, kể cả sách đã trả.
+{% if m.borrowing_error %}<div class="text-danger">{{ m.borrowing_error }}</div>{% endif %}{% endif %}
+<br>Trả sách tại thư viện. Quá hạn, còn nợ hoặc chưa xác minh sẽ bị chặn mượn, đặt và gia hạn.
+</div>

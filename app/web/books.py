@@ -121,6 +121,7 @@ def categories():
 
 @books_bp.route('/categories/create', methods=['POST'])
 @login_required
+@PermissionService.require_admin
 def create_category():
     name = request.form.get('name', '').strip()
     description = request.form.get('description', '')

@@ -47,8 +47,13 @@ def export_loans():
     buf = io.StringIO()
     buf.write('\ufeff')
     writer = csv.writer(buf)
-    writer.writerow(['Mã phiếu', 'MSSV / Mã CB', 'Độc giả', 'Khoa', 'ISBN', 'Tài liệu', 'Ngày mượn', 'Hạn trả', 'Ngày trả', 'Trạng thái', 'Phí (VNĐ)', 'Thanh toán'])
-    for l in pagination.items:
+    writer.writerow(['Mã phiếu', 'MSSV / Mã CB', 'Độc giả', 'Khoa', 'ISBN', 'Tài liệu', 'Ngày mượn', 'Hạn trả', 'Ngày trả', 'Trạng thái', 'Phí (VNĐ)', 'Thanh toán', 'Hình thức', 'Mã giao dịch', 'Nhân viên thu', 'Ngày thu (UTC)'])
+    def records():
+        yield from pagination.items
+        for page in range(2, pagination.pages + 1):
+            yield from LoanService.get_all_loans(page=page, per_page=60, search=search, status=status).items
+
+    for l in records():
         writer.writerow([
             l.loan_code,
             l.member.student_id if l.member else '',
@@ -61,7 +66,11 @@ def export_loans():
             str(l.return_date or ''),
             l.status,
             int(l.fine_amount or 0),
-            'Đã thu' if l.fine_paid else ('Chưa thu' if (l.fine_amount or 0) > 0 else '—'),
+            ('Đã thu' if l.fine_paid else 'Chưa thu') if l.fine_amount else '—',
+            ('Tiền mặt' if l.receipt.method == 'cash' else 'Chuyển khoản') if l.receipt else '',
+            l.receipt.reference if l.receipt else '',
+            l.receipt.staff_id if l.receipt else '',
+            l.fine_paid_at or '',
         ])
     return Response(
         buf.getvalue(),
@@ -187,7 +196,7 @@ def return_book(loan_id):
     if request.method == 'POST':
         condition_in = request.form.get('condition_in', 'good')
         notes = request.form.get('notes', '')
-        fee_action = request.form.get('fee_action', 'pay_now')
+        fee_action = request.form.get('fee_action', 'defer')
         waive_fine = fee_action == 'waive'
         pay_now = fee_action == 'pay_now'
 
@@ -202,11 +211,8 @@ def return_book(loan_id):
         if error:
             flash(error, 'danger')
         else:
-            if fine > 0 and not waive_fine:
-                if pay_now:
-                    flash(f'Đã tiếp nhận tài liệu và thu {fine:,.0f}₫ phí lưu thông.'.replace(',', '.'), 'success')
-                else:
-                    flash(f'Đã tiếp nhận tài liệu. Ghi nhận công nợ {fine:,.0f}₫ chưa thanh toán.'.replace(',', '.'), 'warning')
+            if fine > 0:
+                flash(f'Đã tiếp nhận tài liệu. Ghi nhận công nợ {fine:,.0f}₫ chưa thanh toán.'.replace(',', '.'), 'warning')
             else:
                 flash('Đã tiếp nhận hoàn trả tài liệu vào kho.', 'success')
             return redirect(url_for('loans.detail', loan_id=loan_id))
@@ -230,7 +236,7 @@ def return_book(loan_id):
 @loans_bp.route('/<int:loan_id>/pay-fine', methods=['POST'])
 @login_required
 def pay_fine(loan_id):
-    loan, error = LoanService.pay_fine(loan_id)
+    loan, error = LoanService.pay_fine(loan_id, request.form.get('method'), request.form.get('reference'), request.form.get('amount'))
     if error:
         flash(error, 'danger')
     else:

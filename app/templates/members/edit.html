@@ -77,7 +77,8 @@
                                 {% if member.is_student_group %}
                                 <option value="graduated" {% if member.status == 'graduated' %}selected{% endif %}>Đã thanh lý thẻ (Ra trường)</option>
                                 {% endif %}
-                                <option value="inactive" {% if member.status == 'inactive' %}selected{% endif %}>Ngưng hoạt động</option>
+                                <option value="withdrawn" {% if member.status == 'withdrawn' %}selected{% endif %}>Nghỉ học / thôi việc</option>
+                                <option value="inactive"  {% if member.status == 'inactive' %}selected{% endif %}>Ngưng hoạt động</option>
                             </select>
                         </div>
                         <div class="col-md-4">
@@ -100,7 +101,8 @@
                         </div>
                     </div>
                 </div>
-                <div class="card-footer d-flex gap-2">
+                <div class="card-footer d-flex flex-wrap gap-2">
+                    <label class="small d-block mb-2"><input type="checkbox" name="verified" value="1" > Tôi đã đối chiếu mã, lớp và khoa với danh sách đang học hoặc đang công tác của trường. Bắt buộc khi kích hoạt hoặc lưu thẻ đang hoạt động. Xác nhận có hiệu lực {{ config.VERIFICATION_DAYS }} ngày.</label>
                     <button type="submit" class="btn btn-primary">Lưu thay đổi</button>
                     <a href="{{ url_for('members.detail', member_id=member.id) }}" class="btn btn-outline-secondary">Hủy</a>
                 </div>

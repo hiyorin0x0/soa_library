@@ -51,8 +51,12 @@ def decode_access_token(token):
 
 
 def create_service_token(service_name):
+    from flask import g, has_request_context
+    from flask_login import current_user
+    actor = getattr(g, 'api_user', None) or current_user if has_request_context() else None
     now = _now_timestamp()
     payload = {
+        'staff_id': actor.id if actor and actor.is_authenticated else None,
         'iss': ISSUER,
         'aud': f'{SERVICE_AUDIENCE_PREFIX}{service_name}',
         'sub': 'library-gateway',

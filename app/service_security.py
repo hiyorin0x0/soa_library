@@ -47,8 +47,10 @@ def service_token_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
         if current_app.config.get('APP_ROLE') == 'monolith':
-            if not current_user.is_authenticated:
+            if not current_user.is_authenticated or not current_user.is_active:
                 abort(401)
+            if not current_user.is_librarian or (request.method == 'DELETE' and not current_user.is_admin):
+                abort(403)
             return view(*args, **kwargs)
 
         authorization = request.headers.get('Authorization', '')
@@ -57,8 +59,9 @@ def service_token_required(view):
         if scheme.lower() != 'bearer' or not token.strip() or not service_name:
             return jsonify({'status': 'error', 'message': 'Service authentication required'}), 401
         try:
-            decode_service_token(token.strip(), service_name)
+            claims = decode_service_token(token.strip(), service_name)
         except InvalidTokenError:
             return jsonify({'status': 'error', 'message': 'Invalid or expired service token'}), 401
+        g.staff_id = claims.get('staff_id')
         return view(*args, **kwargs)
     return wrapped

@@ -3,6 +3,9 @@ Loan Service - SOA Service Layer
 Handles circulation (borrowing, returning, renewals), reservation hold queues,
 overdue/damage/loss fees, and debt settlement.
 """
+import re
+from app.models.control import Receipt
+from app.services.policy import eligibility, lock_writes, same_faculty, semester_end, staff
 from datetime import datetime, date, timedelta
 from flask import current_app
 from sqlalchemy import or_, func
@@ -52,6 +55,7 @@ class LoanService:
     @staticmethod
     def expire_stale_reservations():
         """Expire 'ready' holds past expires_at and pass copy to next waiter or shelf."""
+        lock_writes()
         today = date.today()
         stale = Reservation.query.filter(
             Reservation.status == 'ready',
@@ -59,23 +63,12 @@ class LoanService:
             Reservation.expires_at < today,
         ).all()
         if not stale:
+            db.session.commit()
             return 0
-        hold_days = current_app.config.get('RESERVATION_HOLD_DAYS', 3)
         for res in stale:
             res.status = 'expired'
             res.updated_at = datetime.utcnow()
-            book = res.book
-            if book:
-                next_pending = Reservation.query.filter_by(
-                    book_id=book.id, status='pending'
-                ).order_by(Reservation.created_at.asc()).first()
-                if next_pending:
-                    next_pending.status = 'ready'
-                    next_pending.notified_at = datetime.utcnow()
-                    next_pending.expires_at = today + timedelta(days=hold_days)
-                    next_pending.updated_at = datetime.utcnow()
-                else:
-                    book.available_copies = min(book.total_copies, (book.available_copies or 0) + 1)
+            LoanService._release_copy_to_queue_or_shelf(res.book)
         db.session.commit()
         return len(stale)
 
@@ -85,10 +78,12 @@ class LoanService:
         if not book:
             return None
         hold_days = current_app.config.get('RESERVATION_HOLD_DAYS', 3)
-        next_pending = Reservation.query.filter_by(
-            book_id=book.id, status='pending'
-        ).order_by(Reservation.created_at.asc()).first()
-        if next_pending:
+        queue = Reservation.query.filter_by(book_id=book.id, status='pending').order_by(
+            Reservation.created_at, Reservation.id)
+        for next_pending in queue:
+            if eligibility(next_pending.member):
+                next_pending.status = 'cancelled'
+                continue
             next_pending.status = 'ready'
             next_pending.notified_at = datetime.utcnow()
             next_pending.expires_at = date.today() + timedelta(days=hold_days)
@@ -120,6 +115,16 @@ class LoanService:
                 query = query.filter(Loan.status == 'borrowed', Loan.due_date < date.today())
             elif status == 'due_today':
                 query = query.filter(Loan.status == 'borrowed', Loan.due_date == date.today())
+            elif status == 'collection':
+                deadline = date.today() - timedelta(days=current_app.config['ESCALATION_DAYS'])
+                departed = Member.status.in_(['withdrawn', 'inactive'])
+                if not search:
+                    query = query.join(Member)
+                query = query.filter(or_(
+                    (Loan.status == 'borrowed') & (departed | (Loan.due_date <= deadline)),
+                    (Loan.fine_amount > 0) & Loan.fine_paid.is_(False) &
+                    (departed | (func.coalesce(Loan.return_date, Loan.due_date) <= deadline)),
+                ))
             elif status == 'unpaid_fine':
                 query = query.filter(Loan.fine_amount > 0, Loan.fine_paid == False)
             else:
@@ -151,36 +156,13 @@ class LoanService:
 
     @staticmethod
     def _validate_reader_for_circulation(member):
-        if not member:
-            return "Độc giả không tồn tại."
-        if member.status == 'graduated':
-            return f"Độc giả '{member.full_name}' đã hoàn tất thủ tục ra trường, thẻ không còn hiệu lực mượn."
-        if member.status == 'suspended':
-            return f"Thẻ thư viện của '{member.full_name}' đang bị tạm khóa."
-        if member.status != 'active':
-            return f"Thẻ thư viện của '{member.full_name}' hiện không hoạt động."
-        if not member.student_id:
-            return f"Hồ sơ của '{member.full_name}' chưa có Mã số sinh viên / Mã cán bộ hợp lệ."
-        if not member.is_membership_valid:
-            return f"Thẻ thư viện của '{member.full_name}' đã hết hạn ngày {member.membership_end.strftime('%d/%m/%Y')}."
-        if member.overdue_loans_count > 0:
-            return (
-                f"Độc giả '{member.full_name}' đang giữ {member.overdue_loans_count} tài liệu quá hạn chưa trả. "
-                f"Vui lòng hoàn trả tài liệu quá hạn trước."
-            )
-        if member.unpaid_fine > 0:
-            fine_str = f"{int(member.unpaid_fine):,}₫".replace(',', '.')
-            return (
-                f"Độc giả '{member.full_name}' còn khoản phí chưa thanh toán ({fine_str}). "
-                f"Vui lòng tất toán công nợ trước khi giao dịch."
-            )
-        return None
+        return eligibility(member)
 
     @staticmethod
     def create_loan(book_id, member_id, librarian_id, loan_duration=None,
                     notes=None, condition='good', reservation_id=None):
         LoanService.expire_stale_reservations()
-
+        lock_writes()
         book = db.session.get(Book, book_id)
         if not book:
             return None, "Tài liệu không tồn tại trong kho thư viện."
@@ -224,12 +206,15 @@ class LoanService:
         if not consuming_held_copy and (book.available_copies or 0) <= 0:
             return None, f"Tài liệu '{book.title}' hiện đã hết bản sao sẵn có trên kệ."
 
-        duration = int(loan_duration) if loan_duration else member.loan_duration_days
-        duration = min(max(1, duration), 60)
         loan_date = date.today()
-        due_date = loan_date + timedelta(days=duration)
-        if member.membership_end and due_date > member.membership_end:
-            due_date = max(loan_date + timedelta(days=1), member.membership_end)
+        limit = semester_end(loan_date) if same_faculty(member, book) else loan_date + timedelta(days=member.loan_duration_days)
+        due_date = min(limit, member.membership_end)
+        if due_date <= loan_date:
+            return None, "Đã hết kỳ mượn của khoa. Vui lòng mượn vào kỳ tới."
+        if loan_duration is not None:
+            if not 1 <= loan_duration <= (due_date - loan_date).days:
+                return None, "Thời hạn yêu cầu vượt quy định hoặc không hợp lệ."
+            due_date = loan_date + timedelta(days=loan_duration)
 
         loan = Loan(
             loan_code=LoanService._generate_loan_code(),
@@ -259,18 +244,13 @@ class LoanService:
 
     @staticmethod
     def return_book(loan_id, condition_in='good', notes=None, waive_fine=False, pay_now=False):
+        lock_writes()
         loan = db.get_or_404(Loan, loan_id)
         if loan.status != 'borrowed':
             return None, 0, f"Phiếu mượn không ở trạng thái đang mượn (hiện tại: {loan.status})."
 
-        if condition_in == 'lost':
-            lost_loan, err = LoanService.mark_as_lost(loan_id, notes=notes, pay_now=pay_now)
-            if err:
-                return None, 0, err
-            return lost_loan, lost_loan.fine_amount, None
-
-        if waive_fine:
-            pay_now = False
+        if waive_fine or pay_now or condition_in not in ('good', 'fair', 'poor', 'damaged'):
+            return None, 0, 'Hãy dùng nghiệp vụ báo mất hoặc xác nhận thu tiền riêng.'
 
         return_date = date.today()
         fine_per_day = current_app.config.get('FINE_PER_DAY', 2000)
@@ -288,7 +268,7 @@ class LoanService:
             damage_fine = max(min_damage_fine, computed_damage)
 
         raw_fine = overdue_fine + damage_fine
-        final_fine = 0 if waive_fine else raw_fine
+        final_fine = raw_fine
 
         reason = None
         if final_fine > 0:
@@ -304,15 +284,19 @@ class LoanService:
         loan.condition_in = condition_in if condition_in in ('good', 'fair', 'poor', 'damaged') else 'good'
         loan.fine_amount = final_fine
         loan.fine_reason = reason
-        loan.fine_paid = waive_fine or (final_fine == 0) or bool(pay_now)
-        if loan.fine_paid and final_fine > 0:
-            loan.fine_paid_at = datetime.utcnow()
+        loan.fine_paid = final_fine == 0
         loan.updated_at = datetime.utcnow()
 
         if notes:
             loan.notes = ((loan.notes or '') + f'\n[Trả sách] {notes.strip()}').strip()
 
-        LoanService._release_copy_to_queue_or_shelf(loan.book)
+        if condition_in == 'damaged':
+            # Remove from circulating inventory until staff add it back after repair.
+            loan.book.total_copies = max(0, loan.book.total_copies - 1)
+            if not loan.book.total_copies:
+                loan.book.status = 'unavailable'
+        else:
+            LoanService._release_copy_to_queue_or_shelf(loan.book)
 
         db.session.flush()
         LoanService._recalculate_member_unpaid_fine(loan.member)
@@ -320,13 +304,29 @@ class LoanService:
         return loan, final_fine, None
 
     @staticmethod
-    def pay_fine(loan_id):
+    def pay_fine(loan_id, method=None, reference=None, amount=None):
+        lock_writes()
         loan = db.get_or_404(Loan, loan_id)
         if not loan.fine_amount or loan.fine_amount <= 0:
             return None, "Phiếu mượn này không có khoản phạt nào cần đóng."
         if loan.fine_paid:
             return None, "Khoản phạt của phiếu này đã được thanh toán."
 
+        actor = staff()
+        if not actor or method not in ('cash', 'transfer') or loan.status not in ('returned', 'lost'):
+            return None, 'Cần nhân viên xác nhận tiền mặt hoặc chuyển khoản trên phiếu đã xử lý.'
+        if str(amount) != str(int(loan.fine_amount)) or loan.fine_amount != int(loan.fine_amount):
+            return None, 'Số tiền phải đúng bằng công nợ của phiếu.'
+        ref = reference.strip().upper() if isinstance(reference, str) else ''
+        if method == 'transfer':
+            if not re.fullmatch(r'[A-Z0-9._/-]{3,80}', ref):
+                return None, 'Nhập mã giao dịch trên sao kê ngân hàng.'
+            if Receipt.query.filter_by(reference=ref).first():
+                return None, 'Mã giao dịch đã sử dụng.'
+        elif ref:
+            return None, 'Thu tiền mặt không cần mã ngân hàng.'
+        db.session.add(Receipt(loan_id=loan.id, amount=int(amount), staff_id=actor.id,
+                               method=method, reference=ref or None))
         loan.fine_paid = True
         loan.fine_paid_at = datetime.utcnow()
         loan.updated_at = datetime.utcnow()
@@ -337,24 +337,22 @@ class LoanService:
 
     @staticmethod
     def renew_loan(loan_id, extension_days=None):
+        lock_writes()
         loan = db.get_or_404(Loan, loan_id)
 
         if loan.status != 'borrowed':
             return None, "Chỉ có thể gia hạn phiếu đang trong thời gian mượn."
-        max_renewals = current_app.config.get('MAX_RENEWALS', 2)
+        max_renewals = loan.member.rules['max_renewals']
         if loan.renewal_count >= max_renewals:
             return None, f"Phiếu mượn đã đạt giới hạn gia hạn tối đa ({max_renewals} lần)."
         if loan.is_overdue:
             return None, "Tài liệu đã quá hạn trả, không thể gia hạn. Vui lòng hoàn trả tại quầy."
 
-        if loan.member:
-            if loan.member.status != 'active' or not loan.member.is_membership_valid:
-                return None, "Thẻ thư viện của độc giả đã hết hạn hoặc bị tạm khóa, không thể gia hạn."
-            if loan.member.overdue_loans_count > 0:
-                return None, "Độc giả đang giữ tài liệu khác quá hạn, không thể gia hạn."
-            if loan.member.unpaid_fine > 0:
-                return None, "Độc giả đang có công nợ phí chưa thanh toán, không thể gia hạn."
-
+        error = eligibility(loan.member, new=False)
+        if error:
+            return None, error
+        if loan.book.status != 'available' or loan.book.circulation_type == 'reference_only':
+            return None, 'Sách đã ngừng cho mượn.'
         pending_holds = Reservation.query.filter_by(book_id=loan.book_id, status='pending').count()
         if pending_holds > 0:
             return None, (
@@ -365,14 +363,14 @@ class LoanService:
         rules = current_app.config.get('BORROW_RULES', {})
         mtype = loan.member.member_type if loan.member else 'student'
         default_ext = rules.get(mtype, {}).get('renew_days', 7)
-        days = int(extension_days) if extension_days else default_ext
-        days = min(max(1, days), 30)
-
-        new_due = loan.due_date + timedelta(days=days)
-        if loan.member and loan.member.membership_end and new_due > loan.member.membership_end:
-            new_due = max(loan.due_date, loan.member.membership_end)
-            if new_due <= loan.due_date:
-                return None, "Hạn thẻ độc giả không đủ thời gian để gia hạn thêm."
+        days = default_ext if extension_days is None else extension_days
+        if not 1 <= days <= default_ext:
+            return None, 'Số ngày gia hạn không hợp lệ.'
+        new_due = min(loan.due_date + timedelta(days=days), loan.member.membership_end)
+        if same_faculty(loan.member, loan.book):
+            new_due = min(new_due, semester_end(loan.loan_date))
+        if new_due <= loan.due_date:
+            return None, 'Không thể gia hạn vượt cuối kỳ hoặc hạn thẻ.'
 
         loan.due_date = new_due
         loan.renewal_count += 1
@@ -383,17 +381,20 @@ class LoanService:
 
     @staticmethod
     def mark_as_lost(loan_id, notes=None, pay_now=False):
+        lock_writes()
         loan = db.get_or_404(Loan, loan_id)
         if loan.status != 'borrowed':
             return None, "Phiếu lưu thông không ở trạng thái đang mượn."
 
         fine_per_day = current_app.config.get('FINE_PER_DAY', 2000)
+        if pay_now:
+            return None, 'Xác nhận thu tiền riêng sau khi báo mất.'
         default_lost_fee = current_app.config.get('DEFAULT_LOST_FEE', 50000)
         today = date.today()
 
         overdue_fine = max(0, (today - loan.due_date).days * fine_per_day) if loan.due_date and today > loan.due_date else 0
         cover_price = float(loan.book.price or 0) if loan.book else 0
-        replacement_fee = cover_price if cover_price > 0 else default_lost_fee
+        replacement_fee = max(1, round(cover_price)) if cover_price > 0 else default_lost_fee
         total_compensation = replacement_fee + overdue_fine
 
         loan.status = 'lost'
@@ -401,9 +402,7 @@ class LoanService:
         loan.return_date = today
         loan.fine_amount = total_compensation
         loan.fine_reason = 'lost'
-        loan.fine_paid = bool(pay_now) or total_compensation <= 0
-        if loan.fine_paid and total_compensation > 0:
-            loan.fine_paid_at = datetime.utcnow()
+        loan.fine_paid = total_compensation <= 0
         loan.updated_at = datetime.utcnow()
 
         summary_note = f"[Báo mất — Đền bù {int(total_compensation):,}₫]".replace(',', '.')
@@ -462,7 +461,7 @@ class LoanService:
     @staticmethod
     def create_reservation(book_id, member_id, notes=None):
         LoanService.expire_stale_reservations()
-
+        lock_writes()
         book = db.session.get(Book, book_id)
         if not book:
             return None, "Tài liệu không tồn tại."
@@ -521,6 +520,7 @@ class LoanService:
 
     @staticmethod
     def cancel_reservation(reservation_id, member_id=None):
+        lock_writes()
         res = db.get_or_404(Reservation, reservation_id)
         if member_id is not None and res.member_id != member_id:
             return None, "Bạn không có quyền hủy phiếu đặt chỗ này."
@@ -539,6 +539,7 @@ class LoanService:
 
     @staticmethod
     def fulfill_reservation(reservation_id, librarian_id):
+        lock_writes()
         res = db.get_or_404(Reservation, reservation_id)
         if res.status not in ('ready', 'pending'):
             return None, "Phiếu đặt chỗ này đã được xử lý hoặc đã hết hạn."
@@ -591,7 +592,14 @@ class LoanService:
         ).scalar() or 0
         paid_fine = float(total_fine) - float(unpaid_fine)
 
+        def received(method):
+            return db.session.query(func.sum(Receipt.amount)).filter(Receipt.method == method).scalar() or 0
+
+        cash, transfer = received('cash'), received('transfer')
         return {
+            'cash': cash,
+            'transfer': transfer,
+            'legacy_paid': paid_fine - cash - transfer,
             'total': total,
             'borrowed': borrowed,
             'returned': returned,

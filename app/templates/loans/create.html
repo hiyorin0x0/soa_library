@@ -3,6 +3,7 @@
 {% block page_title %}Lập phiếu mượn tài liệu{% endblock %}
 
 {% block content %}
+{% include 'rules.html' %}
 <div class="section-header">
     <div>
         <h2 class="section-title">Phát hành Phiếu Mượn</h2>
@@ -108,10 +109,11 @@
     function selectMember(m) {
         document.getElementById('memberId').value = m.id;
         document.getElementById('memberName').textContent = m.text;
-        document.getElementById('memberInfo').textContent = `${m.faculty ? m.faculty + ' • ' : ''}Đang giữ: ${m.active_loans}/${m.max_loans} cuốn • Hạn mượn: ${m.loan_days} ngày`;
+        document.getElementById('memberInfo').textContent = `${m.faculty ? m.faculty + ' • ' : ''}Đang giữ: ${m.active_loans}/${m.max_loans} cuốn • Khác khoa: ${m.loan_days} ngày`;
         const warnEl = document.getElementById('memberWarning');
         const warns = [];
-        if (m.overdue_loans > 0) warns.push(`Đang có ${m.overdue_loans} tài liệu quá hạn chưa trả.`);
+        if (m.borrowing_error) warns.push(m.borrowing_error);
+        else if (m.overdue_loans > 0) warns.push(`Đang có ${m.overdue_loans} tài liệu quá hạn chưa trả.`);
         if (m.unpaid_fine > 0) warns.push(`Còn nợ ${Number(m.unpaid_fine).toLocaleString('vi-VN')}₫ chưa thanh toán.`);
         if (m.active_loans >= m.max_loans) warns.push(`Đã đạt tối đa hạn mức mượn (${m.max_loans} cuốn).`);
         if (warns.length) {
@@ -175,10 +177,10 @@
                     memberResult.innerHTML = list.length === 0
                         ? '<div class="p-3 text-muted text-center small">Không tìm thấy hồ sơ thẻ hoạt động</div>'
                         : list.map((m, i) => {
-                            const blocked = (m.overdue_loans > 0 || m.unpaid_fine > 0 || m.active_loans >= m.max_loans);
+                            const blocked = (m.borrowing_error || m.overdue_loans > 0 || m.unpaid_fine > 0 || m.active_loans >= m.max_loans);
                             return `<div class="p-2 px-3 border-bottom d-flex justify-content-between align-items-center member-opt" data-idx="${i}" style="cursor:pointer">
                                 <div><div class="fw-semibold">${esc(m.text)}</div><div class="text-muted small">${esc(m.faculty || '')} • ${m.active_loans}/${m.max_loans} cuốn</div></div>
-                                <span class="status-pill ${blocked ? 'pill-rose' : 'pill-emerald'}">${m.overdue_loans > 0 ? 'Quá hạn' : m.unpaid_fine > 0 ? 'Còn nợ' : m.active_loans >= m.max_loans ? 'Đủ hạn mức' : 'Hợp lệ'}</span>
+                                <span class="status-pill ${blocked ? 'pill-rose' : 'pill-emerald'}">${m.borrowing_error ? 'Tạm chặn' : m.overdue_loans > 0 ? 'Quá hạn' : m.unpaid_fine > 0 ? 'Còn nợ' : m.active_loans >= m.max_loans ? 'Đủ hạn mức' : 'Hợp lệ'}</span>
                             </div>`;
                         }).join('');
                     memberResult.querySelectorAll('.member-opt').forEach(el => {
@@ -218,7 +220,7 @@
     if (initMemberId) {
         fetch(`/api/v1/members/${initMemberId}`).then(r => r.json()).then(res => {
             const m = res.data;
-            if (m) selectMember({id: m.id, text: `${m.student_id || m.member_code} — ${m.full_name}`, faculty: m.faculty, active_loans: m.active_loans_count, max_loans: m.max_loans_allowed, loan_days: m.loan_duration_days, overdue_loans: m.overdue_loans_count, unpaid_fine: m.unpaid_fine});
+            if (m) selectMember({borrowing_error: m.borrowing_error, id: m.id, text: `${m.student_id || m.member_code} — ${m.full_name}`, faculty: m.faculty, active_loans: m.active_loans_count, max_loans: m.max_loans_allowed, loan_days: m.loan_duration_days, overdue_loans: m.overdue_loans_count, unpaid_fine: m.unpaid_fine});
         });
     }
     if (initBookId) {

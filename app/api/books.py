@@ -120,6 +120,10 @@ def list_categories():
 @api_books_bp.route('/categories', methods=['POST'])
 @service_token_required
 def create_category():
+    from app.services.policy import staff
+    user = staff()
+    if not user or not user.is_admin:
+        return jsonify(status='error', message='Chỉ quản trị viên được tạo chủ đề.'), 403
     data = request.get_json(silent=True) or request.form
     category, error = BookService.create_category(
         data.get('name', '').strip(),

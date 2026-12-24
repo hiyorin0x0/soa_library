@@ -24,12 +24,12 @@ if __name__ == '__main__':
     os.environ['FLASK_ENV'] = 'development'
 
     print("\n[1] Checking dependencies...")
-    subprocess.run([py, '-m', 'pip', 'install', '-r', 'requirements.txt', '-q'], cwd=BASE)
+    subprocess.run([py, '-m', 'pip', 'install', '-r', 'requirements.txt', '-q'], cwd=BASE, check=True)
 
     print("[2] Initializing database & sample data...")
-    subprocess.run([py, 'run.py', 'seed'], cwd=BASE, env={**os.environ})
+    subprocess.run([py, 'run.py', 'seed'], cwd=BASE, check=True, env={**os.environ})
 
     print("\n[OK] Starting SOA Gateway & 4 Domain Services...")
     print("     Staff Portal: http://localhost:5000/login")
     print("     Public OPAC:  http://localhost:5000/catalog")
-    subprocess.run([py, 'run.py', 'all'], cwd=BASE, env={**os.environ})
+    subprocess.run([py, 'run.py', 'all'], cwd=BASE, check=True, env={**os.environ})

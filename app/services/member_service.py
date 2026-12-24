@@ -4,6 +4,8 @@ Handles university readers (students, postgrads, lecturers), card lifecycle,
 self-service reader lookup, and graduation library clearance.
 """
 import re
+from app.models.control import Verification
+from app.services.policy import contact_error, eligibility, lock_writes, staff
 from datetime import datetime, date, timedelta
 from sqlalchemy import or_, func
 from app.extensions import db
@@ -130,12 +132,21 @@ class MemberService:
             Loan.fine_amount > 0
         ).all()
 
+        def public_loan(loan):
+            data = loan.to_dict()
+            for key in ('notes', 'receipt', 'librarian_id', 'member', 'school_status'):
+                data.pop(key, None)
+            return data
+
+        profile = member.to_dict()
+        for key in ('id_card', 'address', 'date_of_birth', 'notes', 'email', 'phone'):
+            profile.pop(key, None)
         return {
-            'member': member.to_dict(),
-            'active_loans': [l.to_dict() for l in active_loans],
-            'recent_history': [l.to_dict() for l in recent_history],
-            'reservations': [r.to_dict() for r in reservations],
-            'unpaid_loans': [l.to_dict() for l in unpaid_loans],
+            'member': profile,
+            'active_loans': [public_loan(l) for l in active_loans],
+            'recent_history': [public_loan(l) for l in recent_history],
+            'reservations': [{k: v for k, v in r.to_dict().items() if k not in ('member', 'notes')} for r in reservations],
+            'unpaid_loans': [public_loan(l) for l in unpaid_loans],
         }, None
 
     @staticmethod
@@ -219,6 +230,13 @@ class MemberService:
             except (ValueError, TypeError):
                 pass
 
+        error = contact_error(member)
+        if error:
+            return None, error
+        actor = staff()
+        if not actor or str(data.get('verified')).lower() not in ('1', 'true', 'on'):
+            return None, 'Thủ thư cần xác nhận đã đối chiếu với danh sách của trường.'
+        member.verification = Verification(checked_on=date.today(), staff_id=actor.id)
         db.session.add(member)
         db.session.commit()
         return member, None
@@ -235,18 +253,12 @@ class MemberService:
             res.status = 'cancelled'
             res.updated_at = datetime.utcnow()
             if was_ready and res.book:
-                next_pending = Reservation.query.filter_by(
-                    book_id=res.book_id, status='pending'
-                ).order_by(Reservation.created_at.asc()).first()
-                if next_pending:
-                    next_pending.status = 'ready'
-                    next_pending.notified_at = datetime.utcnow()
-                    next_pending.expires_at = date.today() + timedelta(days=3)
-                else:
-                    res.book.available_copies = min(res.book.total_copies, (res.book.available_copies or 0) + 1)
+                from app.services.loan_service import LoanService
+                LoanService._release_copy_to_queue_or_shelf(res.book)
 
     @staticmethod
     def update_member(member_id, data):
+        lock_writes()
         member = db.get_or_404(Member, member_id)
 
         email = (data.get('email') or member.email).strip().lower()
@@ -265,13 +277,26 @@ class MemberService:
 
         target_type = data.get('member_type') if data.get('member_type') in ('student', 'postgrad', 'lecturer') else member.member_type
         new_status = data.get('status', member.status)
-        if new_status not in ('active', 'suspended', 'graduated', 'inactive'):
-            new_status = member.status
-
+        full_name = (data.get('full_name') or member.full_name).strip()
+        if not full_name:
+            return None, 'Họ và tên không được để trống.'
+        if data.get('membership_end'):
+            try:
+                date.fromisoformat(str(data['membership_end']))
+            except ValueError:
+                return None, 'Hạn thẻ không hợp lệ.'
+        if new_status not in ('active', 'suspended', 'graduated', 'inactive', 'withdrawn'):
+            return None, 'Trạng thái không hợp lệ.'
+        if member.status == 'graduated':
+            return None, 'Thẻ đã thanh lý.'
+        if member.status == 'withdrawn' and new_status not in ('withdrawn', 'active'):
+            return None, 'Không thể chuyển hồ sơ nghỉ học sang trạng thái này.'
+        if member.loans.count() and student_id != member.student_id:
+            return None, 'Không đổi mã trường khi đã có lịch sử mượn.'
         if new_status == 'graduated' and target_type == 'lecturer':
             return None, "Trạng thái 'Đã tốt nghiệp' chỉ áp dụng cho Sinh viên và Học viên cao học. Với Giảng viên nghỉ công tác, vui lòng chọn 'Ngưng hoạt động'."
 
-        if new_status in ('graduated', 'inactive') and member.status != new_status:
+        if new_status == 'graduated':
             active_cnt = member.active_loans_count
             unpaid_val = member.unpaid_fine
             if active_cnt > 0 or unpaid_val > 0:
@@ -279,14 +304,24 @@ class MemberService:
                     f"Không thể đóng thẻ: độc giả đang giữ {active_cnt} tài liệu chưa trả "
                     f"và nợ {int(unpaid_val):,}₫ phí chưa thanh toán."
                 ).replace(',', '.')
-            if new_status == 'graduated':
-                member.clearance_date = date.today()
+            member.clearance_date = date.today()
+
+        if new_status == 'active':
+            actor = staff()
+            if not actor or str(data.get('verified')).lower() not in ('1', 'true', 'on'):
+                return None, 'Cần xác nhận tình trạng học tập hoặc công tác.'
+            if member.status == 'withdrawn' and (not actor.is_admin or member.active_loans_count or member.unpaid_fine):
+                return None, 'Chỉ quản trị viên được mở lại hồ sơ nghỉ học khi đã hết nghĩa vụ.'
+            if not member.verification:
+                member.verification = Verification()
+            member.verification.checked_on = date.today()
+            member.verification.staff_id = actor.id
+        else:
+            member.verification = None
             MemberService._release_member_reservations(member.id)
 
+
         member.student_id = student_id
-        full_name = (data.get('full_name') or member.full_name).strip()
-        if not full_name:
-            return None, "Họ và tên không được để trống."
         member.full_name = full_name
         member.email = email
         if 'phone' in data:
@@ -331,24 +366,29 @@ class MemberService:
             except (ValueError, TypeError):
                 pass
 
+        if new_status == 'active' and contact_error(member):
+            error = contact_error(member)
+            db.session.rollback()
+            return None, error
         db.session.commit()
         return member, None
 
     @staticmethod
     def renew_card(member_id, months=12):
+        lock_writes()
         member = db.get_or_404(Member, member_id)
-        if member.status == 'graduated':
-            return None, "Thẻ đã thanh lý ra trường, không thể gia hạn."
+        if member.status != 'active' or not 1 <= months <= 60:
+            return None, 'Chỉ gia hạn thẻ đang hoạt động từ 1 đến 60 tháng.'
         base = max(date.today(), member.membership_end) if member.membership_end else date.today()
         member.membership_end = MemberService._add_months(base, max(1, int(months or 12)))
-        if member.status == 'inactive':
-            member.status = 'active'
+
         member.updated_at = datetime.utcnow()
         db.session.commit()
         return member, None
 
     @staticmethod
     def delete_member(member_id):
+        lock_writes()
         member = db.get_or_404(Member, member_id)
         active = member.loans.filter_by(status='borrowed').count()
         if active > 0:
@@ -376,7 +416,7 @@ class MemberService:
             Loan.fine_amount > 0,
         ).order_by(Loan.return_date.desc()).all()
         total_unpaid = sum(float(l.fine_amount or 0) for l in unpaid_fine_loans)
-        applicable = member.is_student_group
+        applicable = member.is_student_group and member.status != "withdrawn"
         eligible = applicable and len(active_loans) == 0 and total_unpaid <= 0
 
         return {
@@ -391,8 +431,9 @@ class MemberService:
 
     @staticmethod
     def confirm_graduation_clearance(member_id):
+        lock_writes()
         member = db.get_or_404(Member, member_id)
-        if not member.is_student_group:
+        if member.status == 'withdrawn' or not member.is_student_group:
             return None, "Thanh lý thẻ ra trường chỉ áp dụng cho Sinh viên và Học viên cao học."
         if member.status == 'graduated':
             return member, None
@@ -411,6 +452,7 @@ class MemberService:
             )
 
         MemberService._release_member_reservations(member.id)
+        member.verification = None
         member.status = 'graduated'
         member.clearance_date = date.today()
         member.updated_at = datetime.utcnow()
@@ -446,6 +488,8 @@ class MemberService:
             unpaid = m.unpaid_fine
             eligible = active_count == 0 and unpaid <= 0
             clearance_state = 'cleared' if m.status == 'graduated' else ('eligible' if eligible else 'blocked')
+            if m.status == 'withdrawn' and eligible:
+                clearance_state = 'withdrawn'
             if status_filter and clearance_state != status_filter:
                 continue
             item = m.to_dict()
@@ -468,6 +512,7 @@ class MemberService:
         ).filter_by(status='active').limit(limit).all()
         return [{
             'id': m.id,
+            'borrowing_error': eligibility(m),
             'text': f"{m.student_id or m.member_code} — {m.full_name}",
             'full_name': m.full_name,
             'code': m.member_code,
@@ -517,6 +562,7 @@ class MemberService:
             'total': total,
             'active': active,
             'inactive': inactive,
+            'withdrawn': Member.query.filter_by(status='withdrawn').count(),
             'suspended': suspended,
             'graduated': graduated,
             'by_type': [{'type': t[0], 'count': t[1]} for t in by_type],

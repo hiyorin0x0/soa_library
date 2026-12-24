@@ -21,8 +21,8 @@
                     {% if selected_availability %}<input type="hidden" name="availability" value="{{ selected_availability }}">{% endif %}
                     {% if view_mode != 'grid' %}<input type="hidden" name="view" value="{{ view_mode }}">{% endif %}
                     {% if sort_by != 'title' %}<input type="hidden" name="sort" value="{{ sort_by }}">{% endif %}
-                    <select name="category" aria-label="Chuyên ngành">
-                        <option value="">Tất cả khối ngành</option>
+                    <select name="category" aria-label="Chủ đề sách">
+                        <option value="">Tất cả chủ đề sách</option>
                         {% for cat in categories %}
                         <option value="{{ cat.id }}" {% if selected_category == cat.id %}selected{% endif %}>{{ cat.name }}</option>
                         {% endfor %}
@@ -107,12 +107,12 @@
                 </div>
 
                 <div class="facet-group mb-0">
-                    <div class="facet-heading">Khối ngành đào tạo QNU</div>
+                    <div class="facet-heading">Chủ đề sách</div>
                     <ul class="facet-list">
                         <li class="facet-item">
                             <a href="{{ url_for('opac.index', q=search, type=selected_type, availability=selected_availability, sort=sort_by, view=view_mode) }}"
                                class="{% if not selected_category %}active{% endif %}">
-                                <span>Tất cả khối ngành</span>
+                                <span>Tất cả chủ đề sách</span>
                                 <span class="facet-count">{{ stats.total_titles }}</span>
                             </a>
                         </li>

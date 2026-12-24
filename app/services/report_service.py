@@ -136,6 +136,8 @@ class ReportService:
     @staticmethod
     def get_overdue_report():
         """Get detailed overdue report"""
+        from app.models.control import Notice
+        from app.services.policy import collection_stage
         overdue = LoanService.get_overdue_loans()
         from flask import current_app
         fine_per_day = current_app.config.get('FINE_PER_DAY', 2000)
@@ -144,6 +146,8 @@ class ReportService:
             'loan': l.to_dict(),
             'days_overdue': l.days_overdue,
             'estimated_fine': l.days_overdue * fine_per_day,
+            'escalate': collection_stage(l)[2],
+            'sent': Notice.query.filter_by(loan_id=l.id, stage='book-school').first() is not None,
         } for l in overdue]
 
     @staticmethod

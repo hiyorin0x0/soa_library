@@ -59,10 +59,21 @@ class Loan(db.Model):
             return self.days_overdue * fine_per_day
         return 0
 
+    @property
+    def school_status(self):
+        from app.models.control import Notice
+        from app.services.policy import collection_stage
+        phase, _, escalate = collection_stage(self)
+        if not escalate:
+            return None
+        sent = Notice.query.filter_by(loan_id=self.id, stage=phase + '-school').first()
+        return 'Đã gửi email cho trường' if sent else 'Cần báo trường'
+
     def to_dict(self):
         return {
             'id': self.id,
             'loan_code': self.loan_code,
+            'school_status': self.school_status,
             'book_id': self.book_id,
             'member_id': self.member_id,
             'librarian_id': self.librarian_id,
@@ -86,6 +97,8 @@ class Loan(db.Model):
             'renewal_count': self.renewal_count,
             'fine_amount': self.fine_amount,
             'fine_paid': self.fine_paid,
+            'receipt': {'method': self.receipt.method, 'reference': self.receipt.reference,
+                        'staff_id': self.receipt.staff_id} if self.receipt else None,
             'fine_reason': self.fine_reason,
             'fine_paid_at': self.fine_paid_at.isoformat() if self.fine_paid_at else None,
             'condition_out': self.condition_out,

@@ -33,6 +33,11 @@
 
             {% if result %}
             {% set m = result.member %}
+            {% include 'rules.html' %}
+            {% for loan in result.unpaid_loans %}
+            <section class="card p-3 mb-3"><b>{{ loan.loan_code }} · {{ loan.book.title }} · {{ loan.fine_amount | vnd }}</b>
+            {% include 'transfer.html' %}</section>
+            {% endfor %}
             <div class="metric-grid mb-4">
                 <div class="metric-card">
                     <div class="metric-top">
@@ -48,7 +53,7 @@
                         <div class="metric-icon tone-blue"><i class="fas fa-book-reader"></i></div>
                     </div>
                     <div class="metric-value">{{ m.active_loans_count }} <span class="fs-6 text-muted fw-normal">/ {{ m.max_loans_allowed }} cuốn</span></div>
-                    <div class="metric-foot">Thời hạn mượn: {{ m.loan_duration_days }} ngày / lượt</div>
+                    <div class="metric-foot">Sách khác khoa: {{ m.loan_duration_days }} ngày / lượt</div>
                 </div>
                 <div class="metric-card">
                     <div class="metric-top">
@@ -56,7 +61,7 @@
                         <div class="metric-icon {% if m.unpaid_fine > 0 %}tone-rose{% else %}tone-emerald{% endif %}"><i class="fas fa-receipt"></i></div>
                     </div>
                     <div class="metric-value {% if m.unpaid_fine > 0 %}text-danger{% endif %}">{{ m.unpaid_fine | vnd }}</div>
-                    <div class="metric-foot">{% if m.unpaid_fine > 0 %}Thanh toán tại quầy thư viện{% else %}Không có khoản phạt nào{% endif %}</div>
+                    <div class="metric-foot">{% if m.unpaid_fine > 0 %}Tiền mặt hoặc chuyển khoản{% else %}Không có khoản phạt nào{% endif %}</div>
                 </div>
                 <div class="metric-card">
                     <div class="metric-top">

@@ -15,7 +15,7 @@ def register_service_gateway(app):
     def forward(service, path=''):
         if service not in service_names:
             abort(404)
-        if request.method == 'DELETE' and not g.api_user.is_admin:
+        if not g.api_user.is_librarian or (request.method == 'DELETE' and not g.api_user.is_admin):
             abort(403)
         target = current_app.config['SERVICE_URLS'][service].rstrip('/') + f'/api/v1/{service}/' + path
         if request.query_string:

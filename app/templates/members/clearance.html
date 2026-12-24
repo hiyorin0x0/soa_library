@@ -102,6 +102,7 @@
                     <td>
                         {% if c.clearance_state == 'cleared' %}
                         <span class="status-pill pill-indigo"><span class="dot"></span>Đã thanh lý ({{ c.clearance_date | fmt_date }})</span>
+                        {% elif c.clearance_state == 'withdrawn' %}Đã nghỉ học · hết nghĩa vụ
                         {% elif c.clearance_state == 'eligible' %}
                         <span class="status-pill pill-emerald"><span class="dot"></span>Không nợ sách & phạt</span>
                         {% else %}

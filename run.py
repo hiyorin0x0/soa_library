@@ -678,6 +678,9 @@ def seed_db():
                 status=m['status'],
             )
             db.session.add(member)
+            if member.status == 'active':
+                from app.models.control import Verification
+                member.verification = Verification(checked_on=today)
     db.session.commit()
 
     # 5. Sample Circulation Transactions & Reservations
@@ -807,10 +810,42 @@ def seed_db():
 if app is not None:
     app.cli.command(name='seed-db')(seed_db)
 
+def initialize_local_demo(app):
+    """Seed only the bundled, local, empty development database."""
+    from pathlib import Path
+    from sqlalchemy import inspect, text
+    db.create_all()
+    expected = Path(__file__).resolve().parent / 'library_dev.db'
+    if (not app.debug or app.testing or os.getenv('DEV_DATABASE_URL')
+            or os.getenv('FLASK_ENV', 'development') != 'development'
+            or os.getenv('GATEWAY_BIND_HOST', '127.0.0.1') not in ('127.0.0.1', 'localhost')
+            or db.engine.dialect.name != 'sqlite'
+            or Path(db.engine.url.database).resolve() != expected):
+        return
+    if User.query.first() is not None:
+        return
+    for name in inspect(db.engine).get_table_names():
+        if name == 'alembic_version':
+            continue
+        quoted = db.engine.dialect.identifier_preparer.quote_identifier(name)
+        if db.session.execute(text(f'SELECT 1 FROM {quoted} LIMIT 1')).first():
+            print('Existing records found. Skipping demo setup.')
+            return
+    seed_db()
+
+
 if __name__ == '__main__':
     BASE_DIR = os.path.dirname(os.path.abspath(__file__))
     args = sys.argv[1:]
     mode = args[0] if args else 'all'
+
+    if mode == 'reminders':
+        from app.services.notification_service import NotificationService
+        with create_app().app_context():
+            db.create_all()
+            summary = NotificationService.send_overdue_reminders(dry_run=args[1:] != ['--send'])
+            print(summary)
+            raise SystemExit(1 if summary['failed'] else 0)
 
     if mode == 'seed':
         seed_app = create_app(role='monolith')
@@ -832,7 +867,7 @@ if __name__ == '__main__':
             raise SystemExit('Usage: python run.py service <books|members|loans|reports>')
         from app.service_app import create_service_app
         service_name = args[1]
-        service_app = create_service_app(service_name)
+        service_app = create_service_app(service_name, os.environ.get('FLASK_ENV') or 'development')
         with service_app.app_context():
             db.create_all()
         service_app.run(host=os.environ.get('SERVICE_BIND_HOST', '127.0.0.1'),
@@ -843,8 +878,8 @@ if __name__ == '__main__':
     if mode == 'gateway':
         gateway = create_app(role='gateway')
         with gateway.app_context():
-            db.create_all()
-        gateway.run(host=os.environ.get('GATEWAY_BIND_HOST', '0.0.0.0'),
+            initialize_local_demo(gateway)
+        gateway.run(host=os.environ.get('GATEWAY_BIND_HOST', '127.0.0.1'),
                     port=gateway.config['SERVICE_PORTS']['gateway'],
                     debug=gateway.config.get('DEBUG', False), use_reloader=False, threaded=True)
         raise SystemExit(0)
@@ -854,7 +889,7 @@ if __name__ == '__main__':
 
     bootstrap_app = create_app(role='gateway')
     with bootstrap_app.app_context():
-        db.create_all()
+        initialize_local_demo(bootstrap_app)
 
     service_names = ('books', 'members', 'loans', 'reports')
     children = []

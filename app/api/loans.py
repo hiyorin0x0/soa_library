@@ -1,7 +1,16 @@
 """Loans & Reservations service REST API."""
 from flask import Blueprint, jsonify, request
 from app.services.loan_service import LoanService
+from app.services.policy import actor_id
 from app.service_security import service_token_required
+from werkzeug.exceptions import BadRequest
+
+
+def number(value):
+    if not str(value).isascii() or not str(value).isdigit() or len(str(value)) > 9 or int(value) < 1:
+        raise BadRequest('Cần số nguyên dương hợp lệ.')
+    return int(value)
+
 
 api_loans_bp = Blueprint('api_loans', __name__)
 
@@ -36,13 +45,13 @@ def list_loans():
 def create_loan():
     data = request.get_json(silent=True) or request.form
     raw_duration = data.get('loan_duration')
-    loan_duration = int(raw_duration) if raw_duration not in (None, '') else None
+    loan_duration = number(raw_duration) if raw_duration not in (None, '') else None
     raw_res = data.get('reservation_id')
-    reservation_id = int(raw_res) if raw_res not in (None, '') else None
+    reservation_id = number(raw_res) if raw_res not in (None, '') else None
     loan, error = LoanService.create_loan(
-        book_id=int(data.get('book_id')),
-        member_id=int(data.get('member_id')),
-        librarian_id=int(data.get('librarian_id') or 1),
+        book_id=number(data.get('book_id')),
+        member_id=number(data.get('member_id')),
+        librarian_id=actor_id(),
         loan_duration=loan_duration,
         notes=data.get('notes'),
         condition=data.get('condition', 'good'),
@@ -81,8 +90,8 @@ def list_reservations():
 def create_reservation():
     data = request.get_json(silent=True) or request.form
     res, error = LoanService.create_reservation(
-        book_id=int(data.get('book_id')),
-        member_id=int(data.get('member_id')),
+        book_id=number(data.get('book_id')),
+        member_id=number(data.get('member_id')),
         notes=data.get('notes'),
     )
     if error:
@@ -95,7 +104,7 @@ def create_reservation():
 def cancel_reservation(reservation_id):
     data = request.get_json(silent=True) or request.form
     raw_mid = data.get('member_id')
-    member_id = int(raw_mid) if raw_mid not in (None, '') else None
+    member_id = number(raw_mid) if raw_mid not in (None, '') else None
     res, error = LoanService.cancel_reservation(reservation_id, member_id=member_id)
     if error:
         return jsonify({'status': 'error', 'message': error}), 409
@@ -106,7 +115,7 @@ def cancel_reservation(reservation_id):
 @service_token_required
 def fulfill_reservation(reservation_id):
     data = request.get_json(silent=True) or request.form
-    librarian_id = int(data.get('librarian_id') or 1)
+    librarian_id = actor_id()
     loan, error = LoanService.fulfill_reservation(reservation_id, librarian_id)
     if error:
         return jsonify({'status': 'error', 'message': error}), 409
@@ -138,7 +147,8 @@ def return_loan(loan_id):
 @api_loans_bp.route('/<int:loan_id>/pay-fine', methods=['POST'])
 @service_token_required
 def pay_fine(loan_id):
-    loan, error = LoanService.pay_fine(loan_id)
+    data = request.get_json(silent=True) or request.form
+    loan, error = LoanService.pay_fine(loan_id, data.get('method'), data.get('reference'), data.get('amount'))
     if error:
         return jsonify({'status': 'error', 'message': error}), 409
     return jsonify({'status': 'success', 'data': loan.to_dict()})
@@ -149,7 +159,7 @@ def pay_fine(loan_id):
 def renew_loan(loan_id):
     data = request.get_json(silent=True) or request.form
     raw_ext = data.get('extension_days')
-    ext = int(raw_ext) if raw_ext not in (None, '') else None
+    ext = number(raw_ext) if raw_ext not in (None, '') else None
     loan, error = LoanService.renew_loan(loan_id, ext)
     if error:
         return jsonify({'status': 'error', 'message': error}), 409

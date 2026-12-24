@@ -3,6 +3,7 @@ Member Model
 """
 from datetime import datetime, date
 from app.extensions import db
+from flask import current_app
 
 
 class Member(db.Model):
@@ -69,15 +70,34 @@ class Member(db.Model):
 
     @property
     def max_loans_allowed(self):
-        return {'student': 5, 'postgrad': 7, 'lecturer': 10}.get(self.member_type, 5)
+        return self.rules['max_loans']
 
     @property
     def loan_duration_days(self):
-        return {'student': 14, 'postgrad': 21, 'lecturer': 30}.get(self.member_type, 14)
+        return self.rules['loan_days']
+
+    @property
+    def rules(self):
+        return current_app.config['BORROW_RULES'][self.member_type]
+
+    @property
+    def monthly_limit(self):
+        return self.rules['monthly']
+
+    @property
+    def monthly_count(self):
+        from app.models.loan import Loan
+        today = date.today()
+        return self.loans.filter(Loan.loan_date >= today.replace(day=1), Loan.loan_date <= today).count()
+
+    @property
+    def borrowing_error(self):
+        from app.services.policy import eligibility
+        return eligibility(self)
 
     @property
     def can_graduate(self):
-        if not self.is_student_group:
+        if not self.is_student_group or self.status == 'withdrawn':
             return False
         return self.active_loans_count == 0 and self.unpaid_fine <= 0
 
@@ -87,9 +107,7 @@ class Member(db.Model):
 
     @property
     def is_membership_valid(self):
-        if self.membership_end:
-            return date.today() <= self.membership_end
-        return True
+        return bool(self.membership_start and self.membership_end and self.membership_start <= date.today() <= self.membership_end)
 
     @property
     def age(self):
@@ -127,6 +145,9 @@ class Member(db.Model):
             'overdue_loans_count': self.overdue_loans_count,
             'total_loans_count': self.total_loans_count,
             'max_loans_allowed': self.max_loans_allowed,
+            'monthly_limit': self.monthly_limit,
+            'monthly_count': self.monthly_count,
+            'borrowing_error': self.borrowing_error,
             'loan_duration_days': self.loan_duration_days,
             'total_fine': self.total_fine,
             'unpaid_fine': self.unpaid_fine,

@@ -42,9 +42,12 @@
             <tr><td>Mã ISBN / Lưu chiểu</td><td class="mono">{{ loan.book.isbn if loan.book else '—' }}</td></tr>
             <tr><td>Ngày mượn</td><td>{{ loan.loan_date | fmt_date }}</td></tr>
             <tr><td>Hạn hoàn trả</td><td>{{ loan.due_date | fmt_date }}</td></tr>
-            <tr><td>Ngày hoàn trả thực tế</td><td>{{ loan.return_date | fmt_date }}</td></tr>
+            <tr><td>{{ 'Ngày báo mất' if loan.status == 'lost' else 'Ngày hoàn trả thực tế' }}</td><td>{{ loan.return_date | fmt_date }}</td></tr>
             {% if loan.fine_amount and loan.fine_amount > 0 %}
             <tr><td>Tiền phạt / Đền bù</td><td>{{ loan.fine_amount | vnd }} ({{ 'Đã đóng' if loan.fine_paid else 'Chưa đóng' }})</td></tr>
+            {% if loan.receipt %}
+            <tr><td>Đã thu</td><td>{{ 'Tiền mặt' if loan.receipt.method == 'cash' else 'Chuyển khoản' }} {{ loan.receipt.reference or '' }} · {{ loan.fine_paid_at | fmt_datetime }} · NV #{{ loan.receipt.staff_id }}</td></tr>
+            {% endif %}
             {% endif %}
         </table>
         <div class="signs">

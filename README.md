@@ -1,3 +1,7 @@
+# Bản cập nhật nghiệp vụ thư viện
+
+Dùng Python 3.11–3.14. Bản này đã thử trên Windows với Python 3.14.2. Xem [hướng dẫn demo và cấu hình](VAN-HANH.md) và [sơ đồ SOA](SO-DO.md). Khi dùng dữ liệu cũ, sao lưu trước, bỏ qua bước seed và chạy run.py all để tạo các bảng bổ sung.
+
 # Hệ thống Quản lý Thư viện Trường Đại học Quy Nhơn (QNU Library — Kiến trúc SOA)
 
 Hệ thống quản lý danh mục học thuật, lưu thông tài liệu, đặt giữ chỗ trực tuyến (OPAC) và thanh lý thẻ ra trường dành riêng cho **Thư viện – Trung tâm Số và Học liệu, Trường Đại học Quy Nhơn (170 An Dương Vương, TP. Quy Nhơn)**, triển khai theo **Kiến trúc Hướng Dịch vụ (SOA)** gồm **API Gateway** và **4 dịch vụ miền độc lập**.
@@ -16,9 +20,9 @@ Hệ thống quản lý danh mục học thuật, lưu thông tài liệu, đặ
 | Phân hệ chức năng | Bản chất & Mục đích nghiệp vụ | Quy tắc & Ràng buộc thực thi trong code |
 |---|---|---|
 | **1. Quản lý Danh mục & Cổng OPAC** | Kiểm soát chính xác vị trí kệ, số lượng bản sao và giúp sinh viên tự tra cứu kho sách mọi lúc | • Phân tách `Mượn về nhà` và `Đọc tại chỗ` (Luận văn/khóa luận lưu chiểu bị chặn mượn về).<br>• Đảm bảo bất biến tồn kho: `Tổng bản = Sẵn trên kệ + Đang mượn + Đang giữ tại quầy`; chặn giảm tổng bản thấp hơn số bản đang lưu thông.<br>• Chặn xóa cứng đầu sách đã phát sinh lịch sử lưu thông để bảo toàn sổ đối chiếu. |
-| **2. Quản lý Độc giả & Xét Tốt nghiệp** | Xác thực tư cách thành viên nhà trường và thu hồi triệt để tài sản trường trước khi sinh viên ra trường | • Bắt buộc MSSV/MCB và Email hợp lệ.<br>• Định mức theo nhóm thẻ: **Sinh viên** (5 cuốn / 14 ngày / thẻ 4 năm), **Cao học** (7 cuốn / 21 ngày / thẻ 2 năm), **Giảng viên** (10 cuốn / 30 ngày / thẻ 5 năm).<br>• **Đối soát tốt nghiệp** (chỉ áp dụng SV/HV): Chỉ cấp xác nhận khi đồng thời `0 sách đang giữ` và `0₫ công nợ phí`. |
+| **2. Quản lý Độc giả & Xét Tốt nghiệp** | Xác thực tư cách thành viên nhà trường và theo dõi thu hồi tài sản trường trước khi sinh viên ra trường | • Bắt buộc mã trường, họ tên, email, điện thoại, khoa, lớp với người học và xác nhận của thủ thư.<br>• Định mức theo nhóm thẻ: **Sinh viên** (5 cuốn / 10 lượt mỗi tháng / thẻ 4 năm), **Cao học** (7 cuốn / 14 lượt mỗi tháng / thẻ 2 năm), **Giảng viên** (10 cuốn / 20 lượt mỗi tháng / thẻ 5 năm).<br>• **Đối soát tốt nghiệp** (chỉ áp dụng SV/HV): Chỉ cấp xác nhận khi đồng thời `0 sách đang giữ` và `0₫ công nợ phí`. |
 | **3. Lưu thông, Đặt giữ chỗ & Chế tài** | Duy trì luân chuyển giáo trình đúng hạn, ưu tiên người xếp hàng chờ và xử lý tự động các vi phạm | • **Chặn mượn mới / gia hạn** khi thẻ hết hạn, có sách quá hạn hoặc còn nợ phí.<br>• **Hàng đợi Đặt giữ chỗ (Hold Queue):** Giữ bản sẵn tại quầy 3 ngày hoặc xếp hàng FIFO khi hết sách; tự động chuyển bản vừa trả cho người chờ đầu tiên; chặn gia hạn nếu sách đang có người đặt chờ.<br>• **Tự động tính phí:** Trễ hạn `2.000₫/ngày`; hư hỏng nặng `30% giá bìa` (tối thiểu `20.000₫`); làm mất `100% giá bìa + phí quá hạn` và trừ tồn kho. |
-| **4. Thống kê, Phân tích & Cảnh báo** | Cung cấp căn cứ dữ liệu để bổ sung giáo trình cho các khoa có nhu cầu cao và đôn đốc thu hồi nợ | • Biểu đồ lưu thông 12 tháng, tỷ trọng chuyên ngành, thống kê theo Khoa/Viện, xuất báo cáo CSV.<br>• Cảnh báo tự động: phiếu quá hạn, sách đến hạn hôm nay, sách giữ tại quầy chờ nhận, sinh viên khóa tốt nghiệp đang vướng nghĩa vụ. |
+| **4. Thống kê, Phân tích & Cảnh báo** | Cung cấp căn cứ dữ liệu để bổ sung giáo trình cho các khoa có nhu cầu cao và đôn đốc thu hồi nợ | • Biểu đồ lưu thông 12 tháng, tỷ trọng chủ đề sách, thống kê theo Khoa/Viện, xuất báo cáo CSV.<br>• Cảnh báo tự động: phiếu quá hạn, sách đến hạn hôm nay, sách giữ tại quầy chờ nhận, sinh viên khóa tốt nghiệp đang vướng nghĩa vụ. |
 
 ### Bước 3. Phân rã Dịch vụ SOA (Service Decomposition)
 
@@ -38,7 +42,9 @@ Browser (Staff UI & Public OPAC)
 
 ### 1. Khởi tạo cơ sở dữ liệu mẫu
 ```powershell
-venv\Scripts\python.exe run.py reset-seed
+python -m venv venv
+venv\Scripts\python.exe -m pip install -r requirements.txt
+venv\Scripts\python.exe run.py seed
 ```
 
 ### 2. Khởi chạy toàn bộ hệ thống SOA (Gateway + 4 Services)

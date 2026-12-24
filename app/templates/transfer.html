@@ -1,0 +1,9 @@
+<div class="small mb-3">
+Nộp tiền mặt tại quầy hoặc chuyển khoản sau khi thư viện xác nhận khoản phải thu.
+{% if config.BANK_NAME and config.BANK_ACCOUNT and config.BANK_OWNER %}
+<div class="border rounded p-2 mt-2"><b>{{ config.BANK_NAME }} · {{ config.BANK_ACCOUNT }}</b><br>{{ config.BANK_OWNER }}
+{% if config.BANK_QR_FILE %}<br><img width="180" alt="QR tài khoản thư viện" src="{{ url_for('static', filename=config.BANK_QR_FILE) }}">{% endif %}
+<br>Nhập đúng {{ loan.fine_amount | vnd }} · Nội dung <strong>TV {{ loan.loan_code }}</strong>.
+<br>Chuyển riêng từng phiếu. Khoản nợ chỉ được xóa sau khi nhân viên đối chiếu sao kê.</div>
+{% else %} Liên hệ quầy để lấy thông tin chuyển khoản. Thư viện chưa cấu hình tài khoản trực tuyến.{% endif %}
+</div>

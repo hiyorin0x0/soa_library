@@ -3,6 +3,7 @@
 {% block page_title %}Hồ sơ độc giả{% endblock %}
 
 {% block content %}
+{% with m=member %}{% include 'rules.html' %}{% endwith %}
 <div class="section-header">
     <div>
         <nav aria-label="breadcrumb" class="mb-1">
@@ -94,6 +95,7 @@
                     <strong>Đã thanh lý & đóng thẻ thư viện</strong><br>
                     Ngày xác nhận: {{ member.clearance_date | fmt_date }}
                 </div>
+                {% elif member.status == 'withdrawn' %}Đã nghỉ học. Theo dõi sách và khoản nợ còn lại trong hồ sơ này.
                 {% elif clearance_info.eligible %}
                 <div class="alert alert-success mb-3 small">
                     <strong>Không nợ sách & tiền phạt</strong><br>

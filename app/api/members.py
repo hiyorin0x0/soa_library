@@ -59,7 +59,10 @@ def update_member(member_id):
 @service_token_required
 def renew_card(member_id):
     data = request.get_json(silent=True) or request.form
-    months = int(data.get('months') or 12)
+    raw = str(data.get('months', 12))
+    if not raw.isascii() or not raw.isdigit() or len(raw) > 2:
+        return jsonify(status='error', message='Số tháng không hợp lệ.'), 409
+    months = int(raw)
     member, error = MemberService.renew_card(member_id, months=months)
     if error:
         return jsonify({'status': 'error', 'message': error}), 409

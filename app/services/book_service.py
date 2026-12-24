@@ -110,7 +110,7 @@ class BookService:
             price = float(data.get('price') or 0)
         except (ValueError, TypeError):
             return None, "Giá bìa không hợp lệ."
-        if price < 0:
+        if not price.is_integer() or not 0 <= price <= 10**12:
             return None, "Giá bìa không được là số âm."
 
         publish_year = None
@@ -172,6 +172,8 @@ class BookService:
 
     @staticmethod
     def update_book(book_id, data, cover_file=None):
+        from app.services.policy import lock_writes
+        lock_writes()
         book = db.get_or_404(Book, book_id)
 
         isbn = (data.get('isbn') or book.isbn).strip()
@@ -205,7 +207,7 @@ class BookService:
             return None, f"Tổng số bản phải tối thiểu bằng số bản đang lưu thông ({in_use} bản)."
 
         new_circulation = data.get('circulation_type') or book.circulation_type or 'borrowable'
-        if new_circulation == 'reference_only' and in_use > 0:
+        if new_circulation == 'reference_only' and (in_use or book.reservations.filter_by(status='pending').count()):
             return None, (
                 f"Không thể chuyển sang 'Chỉ đọc tại chỗ' khi đang có {in_use} bản được mượn hoặc giữ chỗ."
             )
@@ -254,8 +256,8 @@ class BookService:
         if 'price' in data and data.get('price') not in (None, ''):
             try:
                 price_val = float(data['price'])
-                if price_val < 0:
-                    return None, "Giá bìa không được âm."
+                if not price_val.is_integer() or not 0 <= price_val <= 10**12:
+                    return None, "Giá bìa cần là số nguyên từ 0 đến 1.000 tỷ đồng."
                 book.price = price_val
             except (ValueError, TypeError):
                 return None, "Giá bìa không hợp lệ."
@@ -269,6 +271,11 @@ class BookService:
         elif new_total == 0:
             book.status = 'unavailable'
 
+        if book.status == 'available' and book.circulation_type == 'borrowable':
+            from app.services.loan_service import LoanService
+            while book.available_copies and book.reservations.filter_by(status='pending').count():
+                book.available_copies -= 1
+                LoanService._release_copy_to_queue_or_shelf(book)
         book.updated_at = datetime.utcnow()
         db.session.commit()
         return book, None

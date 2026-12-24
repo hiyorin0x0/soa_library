@@ -81,19 +81,21 @@ def export_clearance():
     buf.write('\ufeff')
     writer = csv.writer(buf)
     writer.writerow(['MSSV', 'Mã thẻ', 'Họ và tên', 'Đối tượng', 'Khoa', 'Lớp', 'Năm TN', 'Sách đang giữ', 'Phí chưa thanh toán (VNĐ)', 'Trạng thái xét duyệt'])
-    state_labels = {'cleared': 'Đã hoàn tất', 'eligible': 'Đủ điều kiện', 'blocked': 'Đang vướng nghĩa vụ'}
+    state_labels = {'cleared': 'Đã hoàn tất', 'eligible': 'Đủ điều kiện', 'blocked': 'Đang vướng nghĩa vụ', 'withdrawn': 'Đã nghỉ học'}
     for c in candidates:
+        def field(name):
+            return c.get(name) if isinstance(c, dict) else getattr(c, name)
         writer.writerow([
-            c.student_id or '',
-            c.member_code,
-            c.full_name,
-            c.member_type,
-            c.faculty or '',
-            c.class_name or '',
-            c.graduation_year or '',
-            c.active_loans_count,
-            int(c.unpaid_fine or 0),
-            state_labels.get(c.clearance_state, c.clearance_state),
+            field('student_id') or '',
+            field('member_code'),
+            field('full_name'),
+            field('member_type'),
+            field('faculty') or '',
+            field('class_name') or '',
+            field('graduation_year') or '',
+            field('active_loans_count'),
+            int(field('unpaid_fine') or 0),
+            state_labels.get(field('clearance_state'), field('clearance_state')),
         ])
     return Response(
         buf.getvalue(),

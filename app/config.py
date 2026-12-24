@@ -53,7 +53,7 @@ class Config:
     LIBRARY_NAME = 'Thư viện Trường Đại học Quy Nhơn'
     LIBRARY_SHORT_NAME = 'Thư viện ĐH Quy Nhơn'
     LIBRARY_MODEL = 'Trung tâm Số & Học liệu — Nội bộ QNU'
-    LOAN_DURATION_DAYS = 14
+    LOAN_DURATION_DAYS = 30
     MAX_LOANS_PER_MEMBER = 5
     MAX_RESERVATIONS_PER_MEMBER = 3
     RESERVATION_HOLD_DAYS = 3
@@ -66,7 +66,7 @@ class Config:
         'student': {
             'label': 'Sinh viên đại học',
             'max_loans': 5,
-            'loan_days': 14,
+            'monthly': 10, 'loan_days': 30,
             'renew_days': 7,
             'max_renewals': 2,
             'card_months': 48,
@@ -74,14 +74,14 @@ class Config:
         'postgrad': {
             'label': 'Học viên sau đại học',
             'max_loans': 7,
-            'loan_days': 21,
+            'monthly': 14, 'loan_days': 30,
             'renew_days': 7,
             'max_renewals': 2,
             'card_months': 24,
         },
         'lecturer': {
             'label': 'Giảng viên / Cán bộ',
-            'max_loans': 10,
+            'max_loans': 10, 'monthly': 20,
             'loan_days': 30,
             'renew_days': 14,
             'max_renewals': 2,
@@ -89,6 +89,13 @@ class Config:
         },
     }
 
+    VERIFICATION_DAYS = 180
+    ESCALATION_DAYS = 14
+    SCHOOL_EMAIL = os.getenv('SCHOOL_EMAIL')
+    BANK_NAME = os.getenv('BANK_NAME')
+    BANK_ACCOUNT = os.getenv('BANK_ACCOUNT')
+    BANK_OWNER = os.getenv('BANK_OWNER')
+    BANK_QR_FILE = os.getenv('BANK_QR_FILE')
     # Mail
     MAIL_SERVER = os.environ.get('MAIL_SERVER') or 'smtp.gmail.com'
     MAIL_PORT = int(os.environ.get('MAIL_PORT') or 587)

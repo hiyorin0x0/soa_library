@@ -26,9 +26,9 @@
                             <input type="text" name="isbn" class="form-control" value="{{ book.isbn }}" required>
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label">Chuyên ngành</label>
+                            <label class="form-label">Chủ đề sách</label>
                             <select name="category_id" class="form-select">
-                                <option value="">— Chọn chuyên ngành —</option>
+                                <option value="">— Chọn chủ đề sách —</option>
                                 {% for cat in categories %}
                                 <option value="{{ cat.id }}" {% if book.category_id == cat.id %}selected{% endif %}>{{ cat.name }}</option>
                                 {% endfor %}
